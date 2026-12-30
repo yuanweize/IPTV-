@@ -187,8 +187,8 @@ LANG_ZH = {
     "update_cancelled": "更新已取消",
     
     # 卸载相关
-    "uninstall_warning": "此操作将完全删除 IPTV 管理系统及其所有数据！",
-    "uninstall_warning_details": "包括：程序文件、配置文件、直播源文件、备份文件、日志文件",
+    "uninstall_warning": "此操作将卸载 IPTV 管理程序。",
+    "uninstall_warning_details": "仅删除本安装的程序文件和匹配的定时任务；保留配置、直播源、备份和日志。",
     "uninstall_confirm1": "确认要卸载吗？输入 'yes' 继续，其他任意键取消",
     "uninstall_confirm2": "最后确认：输入 'DELETE' 开始卸载",
     
@@ -230,8 +230,8 @@ LANG_ZH = {
 
 # 英文语言包
 LANG_EN = {
-    "uninstall_warning": "This will completely remove the IPTV Manager and all its data!",
-    "uninstall_warning_details": "Including: program files, config files, channel lists, backups and logs",
+    "uninstall_warning": "This will uninstall the IPTV Manager program.",
+    "uninstall_warning_details": "Only this installation’s program files and matching scheduled jobs are removed; configuration, playlists, backups and logs are preserved.",
     "uninstall_confirm1": "Confirm uninstall? Enter 'yes' to continue, any other key to cancel",
     "uninstall_confirm2": "Final confirmation: Enter 'DELETE' to start uninstall",
     # 菜单相关

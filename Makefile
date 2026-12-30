@@ -25,7 +25,7 @@ install:
 # Testing
 test:
 	@echo "Running installation tests..."
-	@python3 test_installation.py
+	@python3 -m unittest discover -s tests -v
 
 # Clean up
 clean:
@@ -41,7 +41,7 @@ clean:
 lint:
 	@echo "Running code linting..."
 	@if command -v pylint >/dev/null 2>&1; then \
-		pylint iptv_manager.py languages.py test_installation.py; \
+		pylint iptv_manager.py languages.py tests/test_storage.py; \
 	else \
 		echo "pylint not found, skipping lint check"; \
 		echo "Install with: pip3 install pylint"; \
@@ -51,7 +51,7 @@ lint:
 format:
 	@echo "Formatting code..."
 	@if command -v black >/dev/null 2>&1; then \
-		black iptv_manager.py languages.py test_installation.py; \
+		black iptv_manager.py languages.py tests/test_storage.py; \
 	else \
 		echo "black not found, skipping formatting"; \
 		echo "Install with: pip3 install black"; \
