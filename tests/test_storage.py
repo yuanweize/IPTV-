@@ -73,6 +73,73 @@ class StorageTests(unittest.TestCase):
         self.write_config(filename='../outside.m3u')
         self.assertEqual(self.run_cli().returncode, 1)
         self.assertFalse((self.base / 'outside.m3u').exists())
+    def test_disabled_duplicate_filename_allowed(self):
+        self.write_config()
+        data = json.loads(self.config.read_text())
+        data['sources']['domestic']['enabled'] = False
+        data['sources']['cn'] = {'filename': 'domestic.m3u',
+                                 'url': 'http://127.0.0.1:{}/valid'.format(self.server.server_port),
+                                 'enabled': True}
+        self.config.write_text(json.dumps(data))
+        self.assertEqual(self.run_cli().returncode, 0)
+        data['sources']['domestic']['enabled'] = True
+        self.config.write_text(json.dumps(data))
+        self.assertEqual(self.run_cli().returncode, 1)
+        data['sources']['domestic']['enabled'] = False
+        data['sources']['domestic']['filename'] = '../danger.m3u'
+        self.config.write_text(json.dumps(data))
+        self.assertEqual(self.run_cli().returncode, 1)
+
+    def test_uninstall_exact_alias_and_optional_cron(self):
+        for raw in (str(self.base) + '/', str(self.base / 'subdir' / '..')):
+            (self.base / 'subdir').mkdir(exist_ok=True)
+            self.write_config()
+            config = iptv.IPTVConfig(str(self.config))
+            config.config['directories']['base_dir'] = raw
+            manager = type('Manager', (), {'config': config})()
+            wrapper = self.base / 'fixture-wrapper'
+            wrapper.write_text('# IPTV Manager 包装脚本\ncd "{}" && python3 iptv_manager.py "$@"\n'.format(raw))
+            command = "cd {} && python3 iptv_manager.py --download >> {}/logs/cron.log 2>&1".format(raw, raw)
+            cron = subprocess.CompletedProcess(['crontab', '-l'], 0,
+                                               stdout='0 2 * * * ' + command + '\n0 0 * * * echo keep\n')
+            with patch.object(iptv, '__file__', str(self.base / 'iptv_manager.py')), \
+                    patch.object(iptv, '_INSTALL_WRAPPER', wrapper), \
+                    patch.object(iptv, '_remove_program_files') as remove, \
+                    patch('builtins.input', side_effect=['yes', 'DELETE']), \
+                    patch('subprocess.run', side_effect=[cron, None, None]) as run:
+                self.assertTrue(iptv.uninstall_program(manager))
+                self.assertEqual(run.call_args_list[1].kwargs['input'], '0 0 * * * echo keep\n')
+                self.assertEqual(run.call_args_list[2].args[0], ['sudo', 'rm', '-f', str(wrapper)])
+                remove.assert_called_once_with(self.base.resolve())
+        with patch.object(iptv, '__file__', str(self.base / 'iptv_manager.py')), \
+                patch.object(iptv, '_INSTALL_WRAPPER', self.base / 'missing-wrapper'), \
+                patch.object(iptv, '_remove_program_files') as remove, \
+                patch('builtins.input', side_effect=['yes', 'DELETE']), \
+                patch('subprocess.run', side_effect=FileNotFoundError):
+            self.assertTrue(iptv.uninstall_program(manager))
+            remove.assert_called_once_with(self.base.resolve())
+
+    def test_manual_cleanup_preserves_unrelated_playlists(self):
+        self.write_config()
+        config = iptv.IPTVConfig(str(self.config))
+        backup = self.base / 'backup'
+        logs = self.base / 'logs'
+        backup.mkdir()
+        logs.mkdir()
+        past = time.time() - 365 * 86400
+        for path in (backup / 'domestic_20000101_010101.m3u', backup / 'personal.m3u',
+                     logs / 'iptv_manager_20000101.log', logs / 'personal.log'):
+            path.write_text('fixture')
+            os.utime(path, (past, past))
+        manager = type('Manager', (), {'maintenance': iptv.IPTVMaintenance(config),
+                                       'logger': iptv.IPTVLogger.__new__(iptv.IPTVLogger)})()
+        manager.logger.config = config
+        iptv.cleanup_files(manager)
+        self.assertFalse((backup / 'domestic_20000101_010101.m3u').exists())
+        self.assertTrue((backup / 'personal.m3u').exists())
+        self.assertFalse((logs / 'iptv_manager_20000101.log').exists())
+        self.assertTrue((logs / 'personal.log').exists())
+
     def test_failed_replace_leaves_no_temporary_files(self):
         with patch.object(iptv.os, 'replace', side_effect=OSError('fixture')):
             with self.assertRaises(OSError):

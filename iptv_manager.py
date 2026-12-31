@@ -179,9 +179,10 @@ class IPTVConfig:
             filename = source.get('filename')
             if not isinstance(filename, str) or not filename or filename in ('.', '..') or Path(filename).name != filename:
                 raise ValueError("Invalid source filename: {}".format(filename))
-            if filename in filenames:
-                raise ValueError("Duplicate source filename: {}".format(filename))
-            filenames.add(filename)
+            if source.get('enabled', True):
+                if filename in filenames:
+                    raise ValueError("Duplicate source filename: {}".format(filename))
+                filenames.add(filename)
 
         limit = self.config['download'].get('max_size_mb', 32)
         if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
@@ -260,22 +261,28 @@ class IPTVLogger:
         logger.addHandler(file_handler)
         logger.addHandler(console_handler)
     
-    def cleanup_old_logs(self):
-        """清理过期日志文件"""
-        if not self.config.get('maintenance.enable_cleanup', True):
-            return
+    def cleanup_old_logs(self, *, force=False):
+        """清理过期日志文件；菜单手动清理可覆盖自动清理开关。"""
+        if not force and not self.config.get('maintenance.enable_cleanup', True):
+            return 0
         
         log_dir = Path(self.config.get('directories.base_dir')) / self.config.get('directories.log_dir')
         retention_days = self.config.get('maintenance.log_retention_days', 30)
         cutoff_date = datetime.now() - timedelta(days=retention_days)
         
+        deleted_count = 0
         try:
             for log_file in log_dir.glob("iptv_manager_*.log"):
-                if log_file.stat().st_mtime < cutoff_date.timestamp():
+                if (not log_file.is_symlink() and log_file.is_file() and
+                        log_file.stat().st_mtime < cutoff_date.timestamp()):
                     log_file.unlink()
+                    deleted_count += 1
                     logging.info(f"{get_text('deleted_log')}: {log_file}")
         except Exception as e:
             logging.error(f"{get_text('cleanup_failed')}: {e}")
+            if force:
+                raise
+        return deleted_count
 
 
 class IPTVDownloader:
@@ -522,10 +529,10 @@ class IPTVMaintenance:
         """
         self.config = config
     
-    def cleanup_old_backups(self):
-        """清理过期备份文件"""
-        if not self.config.get('maintenance.enable_cleanup', True):
-            return
+    def cleanup_old_backups(self, *, force=False):
+        """清理过期备份文件；菜单手动清理可覆盖自动清理开关。"""
+        if not force and not self.config.get('maintenance.enable_cleanup', True):
+            return 0
         
         backup_dir = Path(self.config.get('directories.base_dir')) / self.config.get('directories.backup_dir')
         retention_days = self.config.get('maintenance.backup_retention_days', 7)
@@ -549,7 +556,10 @@ class IPTVMaintenance:
                 
         except Exception as e:
             logging.error(f"{get_text('cleanup_failed')}: {e}")
-    
+            if force:
+                raise
+        return deleted_count
+
     def generate_status_report(self, download_results: Dict[str, Tuple[bool, str]]) -> str:
         """
         生成状态报告
@@ -1003,69 +1013,14 @@ def show_recent_logs(manager):
 
 
 def cleanup_files(manager):
-    """清理文件"""
+    """Use the same scoped cleanup rules for the explicit menu action."""
     try:
         print(f"[{get_text('label_cleanup')}] {get_text('cleanup_start')}")
-        
-        # 获取配置
-        if hasattr(manager.config, 'get'):
-            backup_dir_path = manager.config.get('directories', {}).get('backup_dir')
-            log_dir_path = manager.config.get('directories', {}).get('log_dir')
-            maintenance = manager.config.get('maintenance', {})
-        else:
-            directories = getattr(manager.config, 'directories', {})
-            if hasattr(directories, 'get'):
-                backup_dir_path = directories.get('backup_dir')
-                log_dir_path = directories.get('log_dir')
-            else:
-                backup_dir_path = getattr(directories, 'backup_dir', None)
-                log_dir_path = getattr(directories, 'log_dir', None)
-            maintenance = getattr(manager.config, 'maintenance', {})
-        
-        # 清理备份文件
-        if backup_dir_path:
-            backup_dir = Path(backup_dir_path)
-            if backup_dir.exists():
-                if hasattr(maintenance, 'get'):
-                    retention_days = maintenance.get('backup_retention_days', 7)
-                else:
-                    retention_days = getattr(maintenance, 'backup_retention_days', 7)
-                    
-                cutoff_date = datetime.now() - timedelta(days=retention_days)
-                
-                backup_files = list(backup_dir.glob("*.m3u"))
-                cleaned_count = 0
-                
-                for file_path in backup_files:
-                    if datetime.fromtimestamp(file_path.stat().st_mtime) < cutoff_date:
-                        file_path.unlink()
-                        cleaned_count += 1
-                        
-                print(f"[{get_text('label_cleanup')}] {get_text('cleanup_backups')}: {cleaned_count} {get_text('cleanup_files')}")
-        
-        # 清理日志文件
-        if log_dir_path:
-            log_dir = Path(log_dir_path)
-            if log_dir.exists():
-                if hasattr(maintenance, 'get'):
-                    log_retention_days = maintenance.get('log_retention_days', 30)
-                else:
-                    log_retention_days = getattr(maintenance, 'log_retention_days', 30)
-                    
-                cutoff_date = datetime.now() - timedelta(days=log_retention_days)
-                
-                log_files = list(log_dir.glob("*.log"))
-                cleaned_count = 0
-                
-                for file_path in log_files:
-                    if datetime.fromtimestamp(file_path.stat().st_mtime) < cutoff_date:
-                        file_path.unlink()
-                        cleaned_count += 1
-                        
-                print(f"[{get_text('label_cleanup')}] {get_text('cleanup_logs')}: {cleaned_count} {get_text('cleanup_files')}")
-                
+        backups = manager.maintenance.cleanup_old_backups(force=True)
+        logs = manager.logger.cleanup_old_logs(force=True)
+        print(f"[{get_text('label_cleanup')}] {get_text('cleanup_backups')}: {backups} {get_text('cleanup_files')}")
+        print(f"[{get_text('label_cleanup')}] {get_text('cleanup_logs')}: {logs} {get_text('cleanup_files')}")
         print(f"[{get_text('label_complete')}] {get_text('cleanup_complete')}")
-        
     except Exception as e:
         print(f"[错误] 清理失败: {e}")
 
@@ -1439,6 +1394,9 @@ def _remove_program_files(base):
             path.unlink()
 
 
+_INSTALL_WRAPPER = Path('/usr/local/bin/iptv')
+
+
 def uninstall_program(manager):
     """Remove only this installation's program files and scheduled command."""
     import subprocess
@@ -1452,11 +1410,17 @@ def uninstall_program(manager):
         if input(f"{get_text('uninstall_confirm2')}: ").strip() != 'DELETE':
             return False
 
-        # Remove only this installer's exact cron command; preserve all other jobs.
-        result = subprocess.run(['crontab', '-l'], stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, universal_newlines=True)
-        if result.returncode == 0:
-            command = "cd {} && python3 iptv_manager.py --download >> {}/logs/cron.log 2>&1".format(base, base)
+        # Preserve the installer-provided path spelling for exact matching,
+        # while file removal is restricted to the verified canonical directory.
+        configured_base = manager.config.get('directories.base_dir')
+        try:
+            result = subprocess.run(['crontab', '-l'], stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, universal_newlines=True)
+        except FileNotFoundError:
+            # Cron was an optional integration during installation.
+            result = None
+        if result is not None and result.returncode == 0:
+            command = "cd {} && python3 iptv_manager.py --download >> {}/logs/cron.log 2>&1".format(configured_base, configured_base)
             lines = result.stdout.splitlines()
             retained = [line for line in lines if line.lstrip().startswith('#') or
                         line.split(None, 5)[-1:] != [command] or len(line.split(None, 5)) != 6]
@@ -1465,11 +1429,11 @@ def uninstall_program(manager):
                                universal_newlines=True, check=True)
 
         # Remove a wrapper only when it belongs to this installation.
-        wrapper = Path('/usr/local/bin/iptv')
+        wrapper = _INSTALL_WRAPPER
         owned = wrapper.is_symlink() and wrapper.resolve() == base / 'iptv_manager.py'
         if not wrapper.is_symlink() and wrapper.is_file():
             marker = '# IPTV Manager 包装脚本'
-            expected_line = 'cd "{}" && python3 iptv_manager.py "$@"'.format(base)
+            expected_line = 'cd "{}" && python3 iptv_manager.py "$@"'.format(configured_base)
             lines = wrapper.read_text(encoding='utf-8', errors='replace').splitlines()
             owned = marker in lines and expected_line in lines
         if owned:
