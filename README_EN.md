@@ -56,6 +56,19 @@ CUSTOM_INSTALL_DIR=/home/user/iptv CUSTOM_DATA_DIR=/media/iptv bash install.sh
 SKIP_INTERACTIVE=true CUSTOM_INSTALL_DIR=/opt/iptv bash install.sh
 ```
 
+## Data safety and architecture
+
+```mermaid
+flowchart LR
+  C[JSON configuration] --> D[Concurrent downloads]
+  D --> V[Size limit and M3U validation]
+  V --> B[Local version backup]
+  V --> W[Atomic M3U replacement]
+  W --> R[Status report and logs]
+```
+
+Only configure sources you are authorized to use. Each playlist is limited to 32 MiB by default (adjust `download.max_size_mb`). Failed downloads leave the existing playlist unchanged. Uninstall removes only the current installation's program files and matching scheduled jobs, retaining configuration, playlists, backups and logs. Backup cleanup only removes expired backups matching configured source names.
+
 ## Features
 
 ### Core Features
